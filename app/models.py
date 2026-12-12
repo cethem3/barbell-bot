@@ -60,3 +60,22 @@ class OneRM(Base):
     user: Mapped["User"] = relationship(
         back_populates="records",
     )
+
+class PendingRMConfirmation(Base):
+    __tablename__ = "pending_rm_confirmations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    phone_number: Mapped[str] = mapped_column(
+        String(30),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    exercise: Mapped[str] = mapped_column(String(50), nullable=False)
+    weight: Mapped[float] = mapped_column(Numeric(7, 2), nullable=False)
+    unit: Mapped[str] = mapped_column(String(5), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )

@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import OneRM, User
+from app.models import PendingRMConfirmation
 
 
 def get_or_create_user(
@@ -108,3 +109,46 @@ def get_history(
             )
         ).all()
     )
+
+
+def create_pending_confirmation(
+    db,
+    phone_number: str,
+    exercise: str,
+    weight: Decimal,
+    unit: str,
+):
+    pending = db.query(PendingRMConfirmation).filter_by(
+        phone_number=phone_number
+    ).first()
+
+    if pending:
+        pending.exercise = exercise
+        pending.weight = weight
+        pending.unit = unit
+    else:
+        pending = PendingRMConfirmation(
+            phone_number=phone_number,
+            exercise=exercise,
+            weight=weight,
+            unit=unit,
+        )
+        db.add(pending)
+
+    db.commit()
+    db.refresh(pending)
+    return pending
+
+
+def get_pending_confirmation(db, phone_number: str):
+    return db.query(PendingRMConfirmation).filter_by(
+        phone_number=phone_number
+    ).first()
+
+
+def delete_pending_confirmation(db, phone_number: str):
+    pending = get_pending_confirmation(db, phone_number)
+
+    if pending:
+        db.delete(pending)
+        db.commit()
