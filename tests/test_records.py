@@ -9,8 +9,12 @@ from app.database import Base
 from app.services.records import (
     get_history,
     get_one_rm,
+    get_or_create_user,
     save_one_rm,
+    update_user_config,
 )
+
+PHONE = "56912345678"
 
 
 def setup_db():
@@ -72,3 +76,34 @@ def test_history_keeps_previous_records():
 
     db.close()
 
+def test_user_config_defaults():
+    db = setup_db()
+
+    user = get_or_create_user(db, PHONE)
+
+    assert user.unit == "kg"
+    assert user.bar_type == "male"
+
+    db.close()
+
+
+def test_update_user_unit():
+    db = setup_db()
+
+    user = update_user_config(db, PHONE, unit="lb")
+
+    assert user.unit == "lb"
+    assert user.bar_type == "male"
+
+    db.close()
+
+
+def test_update_user_bar_type():
+    db = setup_db()
+
+    user = update_user_config(db, PHONE, bar_type="female")
+
+    assert user.unit == "kg"
+    assert user.bar_type == "female"
+
+    db.close()

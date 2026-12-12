@@ -1,5 +1,5 @@
 
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from app.services.message_parser import parse_message
 from app.services.records import (
@@ -9,6 +9,8 @@ from app.services.records import (
     create_pending_confirmation,
     get_pending_confirmation,
     delete_pending_confirmation,
+    update_user_config,
+    get_or_create_user
 )
 from app.services.calculator import calculate_percentage
 from app.services.plates import calculate_plates
@@ -98,6 +100,18 @@ def handle_message(message: str, phone_number: str, db) -> str:
             "• config - Configuración"
         )
 
+    if action == "list_exercises":
+        from app.services.message_parser import EXERCISES
+        lines = ["🏋️ EJERCICIOS DISPONIBLES\n"]
+
+        for exercise in EXERCISES:
+            lines.append(f"• {exercise}")
+
+        lines.append("\nPara guardar un RM:")
+        lines.append("rm snatch 80kg")
+
+        return "\n".join(lines)
+
     if action == "calculate":
         record = get_one_rm(db, phone_number, parsed["exercise"])
 
@@ -108,24 +122,51 @@ def handle_message(message: str, phone_number: str, db) -> str:
                 f"Guárdalo con: rm {parsed['exercise']} 80kg"
             )
 
-        if record.unit != "kg":
-            return "Por ahora, los cálculos requieren un RM en kg."
+        user = get_or_create_user(db, phone_number)
+
+        one_rm = Decimal(str(record.weight))
+
+        # Convertir el RM a la unidad configurada por el usuario.
+        if record.unit != user.unit:
+            if record.unit == "kg" and user.unit == "lb":
+                one_rm *= Decimal("2.20462262185")
+            else:
+                one_rm *= Decimal("0.45359237")
+
+            one_rm = one_rm.quantize(
+                Decimal("0.1"),
+                rounding=ROUND_HALF_UP,
+            )
+
+        # Seleccionar el peso de la barra según configuración.
+        if user.unit == "kg":
+            bar_weight = (
+                Decimal("20") if user.bar_type == "male"
+                else Decimal("15")
+            )
+        else:
+            bar_weight = (
+                Decimal("45") if user.bar_type == "male"
+                else Decimal("35")
+            )
 
         percentage = Decimal(parsed["percentage"])
 
-        target_weight = calculate_percentage(
-            Decimal(str(record.weight)),
-            percentage,
-        )
+        target_weight = calculate_percentage(one_rm, percentage)
 
-        calculation = calculate_plates(target_weight)
+        calculation = calculate_plates(
+            target_weight=target_weight,
+            bar_weight=bar_weight,
+            unit=user.unit,
+        )
 
         return format_percentage_result(
             exercise=record.exercise,
-            one_rm=Decimal(str(record.weight)),
+            one_rm=one_rm,
             percentage=percentage,
             calculation=calculation,
-            bar_weight=Decimal("20"),
+            bar_weight=bar_weight,
+            unit=user.unit,
         )
 
     if action == "history":
@@ -155,19 +196,44 @@ def handle_message(message: str, phone_number: str, db) -> str:
                 f"{parsed['exercise']}."
             )
 
-        if record.unit != "kg":
-            return (
-                "Por ahora, la tabla de porcentajes "
-                "requiere un RM registrado en kg."
+        user = get_or_create_user(db, phone_number)
+
+        one_rm = Decimal(str(record.weight))
+
+        # Convertir el RM a la unidad configurada.
+        if record.unit != user.unit:
+            if record.unit == "kg" and user.unit == "lb":
+                one_rm *= Decimal("2.20462262185")
+            else:
+                one_rm *= Decimal("0.45359237")
+
+            one_rm = one_rm.quantize(
+                Decimal("0.1"),
+                rounding=ROUND_HALF_UP,
+            )
+
+        # Seleccionar la barra configurada.
+        if user.unit == "kg":
+            bar_weight = (
+                Decimal("20") if user.bar_type == "male"
+                else Decimal("15")
+            )
+        else:
+            bar_weight = (
+                Decimal("45") if user.bar_type == "male"
+                else Decimal("35")
             )
 
         rows = generate_percentage_table(
-            one_rm=Decimal(str(record.weight)),
+            one_rm=one_rm,
+            bar_weight=bar_weight,
+            unit=user.unit,
         )
 
         lines = [
             f"🏋️ TABLA DE PORCENTAJES: {record.exercise.upper()}",
-            f"RM: {record.weight} kg",
+            f"RM: {one_rm:.2f} {user.unit}",
+            f"Barra: {bar_weight} {user.unit}",
             "",
         ]
 
@@ -176,14 +242,22 @@ def handle_message(message: str, phone_number: str, db) -> str:
                 f"{plate:g}" for plate in row["plates_per_side"]
             ) or "Sin discos"
 
+            if row["actual_weight"] is None:
+                actual = "No disponible (menos que la barra)"
+            else:
+                actual = (
+                    f"{row['actual_weight'].normalize():f} {user.unit}"
+                )
+
             lines.append(
                 f"{row['percentage']}% | "
-                f"Objetivo: {row['target_weight'].normalize():f} kg | "
-                f"Real: {row['actual_weight'].normalize():f} kg\n"
-                f"Discos/lado: {plates} kg"
+                f"Objetivo: {row['target_weight'].normalize():f} {user.unit} | "
+                f"Real: {actual}\n"
+                f"Discos/lado: {plates} {user.unit}"
             )
 
         return "\n".join(lines)
+
 
 
     if action == "list_records":
@@ -205,12 +279,55 @@ def handle_message(message: str, phone_number: str, db) -> str:
         return "\n".join(lines)
 
     if action == "config":
+        user = get_or_create_user(db, phone_number)
+
+        bar_weight = (
+            "20 kg / 45 lb"
+            if user.bar_type == "male"
+            else "15 kg / 35 lb"
+        )
+
+        bar_name = (
+            "hombre"
+            if user.bar_type == "male"
+            else "mujer"
+        )
+
         return (
-            "⚙️ CONFIGURACIÓN\n\n"
-            "Unidad: kg\n"
-            "Barra: 20 kg\n"
+            "⚙️ TU CONFIGURACIÓN\n\n"
+            f"Unidad: {user.unit}\n"
+            f"Barra: {bar_name} ({bar_weight})\n"
             "Discos: infinitos\n"
-            "Redondeo: peso más cercano sin superar el objetivo"
+            "Redondeo: sin superar el objetivo\n\n"
+            "Para cambiar:\n"
+            "config unidad kg\n"
+            "config unidad lb\n"
+            "config barra hombre\n"
+            "config barra mujer"
+        )
+
+    if action == "set_unit":
+        user = update_user_config(
+            db,
+            phone_number,
+            unit=parsed["unit"],
+        )
+        return f"✅ Unidad actualizada a {user.unit}."
+
+
+    if action == "set_bar":
+        user = update_user_config(
+            db,
+            phone_number,
+            bar_type=parsed["bar_type"],
+        )
+
+        bar_name = "hombre" if user.bar_type == "male" else "mujer"
+        bar_weight = "20 kg / 45 lb" if user.bar_type == "male" else "15 kg / 35 lb"
+
+        return (
+            f"✅ Barra actualizada a {bar_name} "
+            f"({bar_weight})."
         )
 
     return "No entendí el comando.\nEscribe 'menu' para ver las opciones."

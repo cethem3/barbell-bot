@@ -16,11 +16,25 @@ DEFAULT_PLATES = [
     Decimal("0.5")
 ]
 
+DEFAULT_PLATES_LB = [
+    Decimal("45"),
+    Decimal("35"),
+    Decimal("25"),
+    Decimal("15"),
+    Decimal("10"),
+    Decimal("5"),
+    Decimal("4"),
+    Decimal("3"),
+    Decimal("2"),
+    Decimal("1"),
+]
+
 
 def calculate_plates(
     target_weight: Decimal,
     bar_weight: Decimal = Decimal("20"),
     available_plates: list[Decimal] | None = None,
+    unit: str = "kg",
 ) -> dict:
     if target_weight <= 0 or bar_weight <= 0:
         raise ValueError("Los pesos deben ser mayores que cero.")
@@ -28,8 +42,15 @@ def calculate_plates(
     if target_weight < bar_weight:
         raise ValueError("El objetivo no puede ser menor que la barra.")
 
+    if unit not in ("kg", "lb"):
+        raise ValueError("La unidad debe ser kg o lb.")
+
+    default_plates = (
+        DEFAULT_PLATES if unit == "kg" else DEFAULT_PLATES_LB
+    )
+
     plates = sorted(
-        available_plates if available_plates is not None else DEFAULT_PLATES,
+        available_plates if available_plates is not None else default_plates,
         reverse=True,
     )
 

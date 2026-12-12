@@ -4,11 +4,12 @@ import re
 EXERCISES = {
     "snatch",
     "clean & jerk",
-    "clean and jerk",
+    "jerk",
+    "clean",
     "back squat",
     "front squat",
     "deadlift",
-    "jerk",
+    "bench press"
 }
 
 
@@ -21,8 +22,25 @@ def parse_message(message: str) -> dict:
     if text in {"menu", "ayuda", "help"}:
         return {"action": "menu"}
 
+    if text in ("ejercicios", "lista ejercicios"):
+        return {"action": "list_exercises"}
+
     if text == "config":
         return {"action": "config"}
+
+    unit_match = re.fullmatch(r"config\s+unidad\s+(kg|lb)", text)
+    if unit_match:
+        return {
+            "action": "set_unit",
+            "unit": unit_match.group(1),
+        }
+
+    bar_match = re.fullmatch(r"config\s+barra\s+(hombre|mujer)", text)
+    if bar_match:
+        return {
+            "action": "set_bar",
+            "bar_type": "male" if bar_match.group(1) == "hombre" else "female",
+        }
 
     if text in {"si", "sí", "s"}:
         return {"action": "confirm_rm"}

@@ -27,6 +27,17 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    unit: Mapped[str] = mapped_column(
+        String(2),
+        default="kg",
+        nullable=False,
+    )
+
+    bar_type: Mapped[str] = mapped_column(
+        String(10),
+        default="male",
+        nullable=False,
+    )
 
 
 class OneRM(Base):

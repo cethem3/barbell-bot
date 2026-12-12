@@ -60,6 +60,35 @@ def save_one_rm(
     return record
 
 
+def update_user_config(
+    db: Session,
+    phone_number: str,
+    unit: str | None = None,
+    bar_type: str | None = None,
+) -> User:
+    user = get_or_create_user(db, phone_number)
+
+    if unit is not None:
+        unit = unit.strip().lower()
+
+        if unit not in ("kg", "lb"):
+            raise ValueError("La unidad debe ser kg o lb.")
+
+        user.unit = unit
+
+    if bar_type is not None:
+        bar_type = bar_type.strip().lower()
+
+        if bar_type not in ("male", "female"):
+            raise ValueError("La barra debe ser male o female.")
+
+        user.bar_type = bar_type
+
+    db.commit()
+    db.refresh(user)
+
+    return user
+
 def get_one_rm(
     db: Session,
     phone_number: str,

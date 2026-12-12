@@ -76,3 +76,30 @@ def test_parse_percentage_table_with_compound_exercise():
         "action": "percentage_table",
         "exercise": "clean & jerk",
     }
+
+def test_set_unit_kg():
+    assert parse_message("config unidad kg") == {
+        "action": "set_unit",
+        "unit": "kg",
+    }
+
+
+def test_set_unit_lb():
+    assert parse_message("config unidad lb") == {
+        "action": "set_unit",
+        "unit": "lb",
+    }
+
+
+def test_set_bar_hombre():
+    assert parse_message("config barra hombre") == {
+        "action": "set_bar",
+        "bar_type": "male",
+    }
+
+
+def test_set_bar_mujer():
+    assert parse_message("config barra mujer") == {
+        "action": "set_bar",
+        "bar_type": "female",
+    }
