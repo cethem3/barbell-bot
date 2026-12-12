@@ -9,6 +9,7 @@ from app import models
 from app.services.calculator import calculate_percentage
 from app.services.plates import calculate_plates
 from app.services.formatter import format_percentage_result
+from app.services.message_handler import handle_message
 from app.services.records import (
     save_one_rm,
     get_one_rm,
@@ -16,6 +17,7 @@ from app.services.records import (
 )
 from app.database import Base, engine
 from app.database import get_db
+
 
 
 Base.metadata.create_all(bind=engine)
@@ -60,6 +62,10 @@ class SavedCalculateRequest(BaseModel):
     exercise: str = Field(min_length=1, max_length=50)
     percentage: Decimal = Field(gt=0, le=100)
     bar_weight: Decimal = Decimal("20")
+
+class TestMessageRequest(BaseModel):
+    phone_number: str = Field(min_length=8, max_length=30)
+    message: str = Field(min_length=1, max_length=1000)
 
 
 @app.get("/")
@@ -258,3 +264,22 @@ def read_history(
         }
         for record in records
     ]
+
+
+@app.post("/webhook/test")
+def test_webhook(
+    payload: TestMessageRequest,
+    db: Session = Depends(get_db),
+):
+    response = handle_message(
+        message=payload.message,
+        phone_number=payload.phone_number,
+        db=db,
+    )
+
+    return {
+        "status": "ok",
+        "phone_number": payload.phone_number,
+        "message_received": payload.message,
+        "response": response,
+    }

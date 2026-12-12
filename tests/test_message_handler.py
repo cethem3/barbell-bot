@@ -102,3 +102,28 @@ def test_confirmation_is_removed_after_saving():
     assert "No tienes ningún RM pendiente" in response
 
     db.close()
+
+
+def test_percentage_table_with_saved_rm():
+    db = setup_db()
+
+    handle_message("rm snatch 80kg", PHONE, db)
+    response = handle_message("tabla snatch", PHONE, db)
+
+    assert "TABLA DE PORCENTAJES: SNATCH" in response
+    assert "RM: 80.00 kg" in response
+    assert "40% | Objetivo: 32 kg" in response
+    assert "120% | Objetivo: 96 kg" in response
+    assert "Discos/lado:" in response
+
+    db.close()
+
+
+def test_percentage_table_without_saved_rm():
+    db = setup_db()
+
+    response = handle_message("tabla deadlift", PHONE, db)
+
+    assert "No tienes un RM registrado para deadlift" in response
+
+    db.close()

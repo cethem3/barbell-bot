@@ -33,6 +33,13 @@ def parse_message(message: str) -> dict:
     if text == "rm":
         return {"action": "list_records"}
 
+    table_match = re.fullmatch(r"tabla\s+(.+)", text)
+    if table_match:
+        return {
+            "action": "percentage_table",
+            "exercise": table_match.group(1).strip(),
+        }
+
     history_match = re.fullmatch(
         r"historial\s+(.+)",
         text,

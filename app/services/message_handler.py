@@ -13,6 +13,7 @@ from app.services.records import (
 from app.services.calculator import calculate_percentage
 from app.services.plates import calculate_plates
 from app.services.formatter import format_percentage_result
+from app.services.percentage_table import generate_percentage_table
 
 
 def handle_message(message: str, phone_number: str, db) -> str:
@@ -139,6 +140,51 @@ def handle_message(message: str, phone_number: str, db) -> str:
             lines.append(f"• {record.weight} {record.unit}")
 
         return "\n".join(lines)
+
+    
+    if action == "percentage_table":
+        record = get_one_rm(
+            db,
+            phone_number,
+            parsed["exercise"],
+        )
+
+        if not record:
+            return (
+                f"No tienes un RM registrado para "
+                f"{parsed['exercise']}."
+            )
+
+        if record.unit != "kg":
+            return (
+                "Por ahora, la tabla de porcentajes "
+                "requiere un RM registrado en kg."
+            )
+
+        rows = generate_percentage_table(
+            one_rm=Decimal(str(record.weight)),
+        )
+
+        lines = [
+            f"🏋️ TABLA DE PORCENTAJES: {record.exercise.upper()}",
+            f"RM: {record.weight} kg",
+            "",
+        ]
+
+        for row in rows:
+            plates = " + ".join(
+                f"{plate:g}" for plate in row["plates_per_side"]
+            ) or "Sin discos"
+
+            lines.append(
+                f"{row['percentage']}% | "
+                f"Objetivo: {row['target_weight'].normalize():f} kg | "
+                f"Real: {row['actual_weight'].normalize():f} kg\n"
+                f"Discos/lado: {plates} kg"
+            )
+
+        return "\n".join(lines)
+
 
     if action == "list_records":
         records = get_history(db, phone_number)

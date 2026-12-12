@@ -58,3 +58,21 @@ def test_parse_decimal_percentage():
 
 def test_parse_unknown_message():
     assert parse_message("hola mundo") == {"action": "unknown"}
+
+
+def test_parse_percentage_table():
+    result = parse_message("tabla snatch")
+
+    assert result == {
+        "action": "percentage_table",
+        "exercise": "snatch",
+    }
+
+
+def test_parse_percentage_table_with_compound_exercise():
+    result = parse_message("tabla clean & jerk")
+
+    assert result == {
+        "action": "percentage_table",
+        "exercise": "clean & jerk",
+    }
