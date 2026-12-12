@@ -1,8 +1,8 @@
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import FastAPI, HTTPException
 from fastapi import Depends
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from app import models
@@ -14,6 +14,7 @@ from app.services.records import (
     save_one_rm,
     get_one_rm,
     get_history,
+    get_or_create_user
 )
 from app.database import Base, engine
 from app.database import get_db
@@ -30,18 +31,42 @@ app = FastAPI(
 )
 
 
+
 class CalculateRequest(BaseModel):
     exercise: str = Field(min_length=1)
     one_rm: Decimal = Field(gt=0)
     percentage: Decimal = Field(gt=0, le=100)
-    bar_weight: Decimal = Decimal("20")
+    unit: str = "kg"
+    bar_weight: Decimal | None = None
 
-    @field_validator("bar_weight")
+    @field_validator("unit")
     @classmethod
-    def validate_bar_weight(cls, value):
-        if value not in (Decimal("15"), Decimal("20")):
-            raise ValueError("La barra debe ser de 15 o 20 kg.")
+    def validate_unit(cls, value):
+        if value not in ("kg", "lb"):
+            raise ValueError("La unidad debe ser kg o lb.")
         return value
+
+    @model_validator(mode="after")
+    def validate_bar_weight(self):
+        if self.bar_weight is None:
+            self.bar_weight = (
+                Decimal("20") if self.unit == "kg"
+                else Decimal("45")
+            )
+
+        valid_weights = (
+            (Decimal("15"), Decimal("20"))
+            if self.unit == "kg"
+            else (Decimal("35"), Decimal("45"))
+        )
+
+        if self.bar_weight not in valid_weights:
+            raise ValueError(
+                f"La barra debe ser de {', '.join(map(str, valid_weights))} {self.unit}."
+            )
+
+        return self
+
 
 class SaveRecordRequest(BaseModel):
     phone_number: str = Field(min_length=8, max_length=30)
@@ -50,18 +75,23 @@ class SaveRecordRequest(BaseModel):
     unit: str = "kg"
     confirm: bool = False
 
+    @field_validator("unit")
+    @classmethod
+    def validate_unit(cls, value):
+        if value not in ("kg", "lb"):
+            raise ValueError("La unidad debe ser kg o lb.")
+        return value
+
 
 class RecordResponse(BaseModel):
     exercise: str
     weight: Decimal
     unit: str
 
-
 class SavedCalculateRequest(BaseModel):
     phone_number: str = Field(min_length=8, max_length=30)
     exercise: str = Field(min_length=1, max_length=50)
     percentage: Decimal = Field(gt=0, le=100)
-    bar_weight: Decimal = Decimal("20")
 
 class TestMessageRequest(BaseModel):
     phone_number: str = Field(min_length=8, max_length=30)
@@ -81,6 +111,7 @@ def health():
     return {"status": "ok"}
 
 
+
 @app.post("/calculate")
 def calculate(request: CalculateRequest):
     try:
@@ -92,6 +123,7 @@ def calculate(request: CalculateRequest):
         calculation = calculate_plates(
             target_weight=target,
             bar_weight=request.bar_weight,
+            unit=request.unit,
         )
 
         message = format_percentage_result(
@@ -100,11 +132,13 @@ def calculate(request: CalculateRequest):
             percentage=request.percentage,
             calculation=calculation,
             bar_weight=request.bar_weight,
+            unit=request.unit,
         )
 
         return {
             "exercise": request.exercise,
             "one_rm": request.one_rm,
+            "unit": request.unit,
             "percentage": request.percentage,
             "target_weight": target,
             "actual_weight": calculation["actual_weight"],
@@ -118,6 +152,8 @@ def calculate(request: CalculateRequest):
             status_code=422,
             detail=str(error),
         ) from error
+
+
 
 
 @app.post("/calculate/saved")
@@ -137,33 +173,65 @@ def calculate_saved(
             detail=f"No tienes un RM registrado para {payload.exercise}.",
         )
 
-    if record.unit != "kg":
-        raise HTTPException(
-            status_code=400,
-            detail="Por ahora, este cálculo requiere un RM registrado en kg.",
+    user = get_or_create_user(db, payload.phone_number)
+
+    one_rm = Decimal(str(record.weight))
+
+    # Convertir el RM a la unidad configurada.
+    if record.unit != user.unit:
+        if record.unit == "kg" and user.unit == "lb":
+            one_rm *= Decimal("2.20462262185")
+        else:
+            one_rm *= Decimal("0.45359237")
+
+        one_rm = one_rm.quantize(
+            Decimal("0.1"),
+            rounding=ROUND_HALF_UP,
         )
 
-    target_weight = calculate_percentage(
-        Decimal(str(record.weight)),
-        payload.percentage,
-    )
+    # Seleccionar la barra configurada.
+    if user.unit == "kg":
+        bar_weight = (
+            Decimal("20") if user.bar_type == "male"
+            else Decimal("15")
+        )
+    else:
+        bar_weight = (
+            Decimal("45") if user.bar_type == "male"
+            else Decimal("35")
+        )
 
-    calculation = calculate_plates(
-        target_weight=target_weight,
-        bar_weight=payload.bar_weight,
-    )
+    try:
+        target_weight = calculate_percentage(
+            one_rm,
+            payload.percentage,
+        )
 
-    message = format_percentage_result(
-        exercise=record.exercise,
-        one_rm=Decimal(str(record.weight)),
-        percentage=payload.percentage,
-        calculation=calculation,
-        bar_weight=payload.bar_weight,
-    )
+        calculation = calculate_plates(
+            target_weight=target_weight,
+            bar_weight=bar_weight,
+            unit=user.unit,
+        )
+
+        message = format_percentage_result(
+            exercise=record.exercise,
+            one_rm=one_rm,
+            percentage=payload.percentage,
+            calculation=calculation,
+            bar_weight=bar_weight,
+            unit=user.unit,
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        ) from error
 
     return {
         "exercise": record.exercise,
-        "one_rm": float(record.weight),
+        "one_rm": float(one_rm),
+        "unit": user.unit,
         "percentage": float(payload.percentage),
         "target_weight": float(target_weight),
         "actual_weight": float(calculation["actual_weight"]),
@@ -174,6 +242,7 @@ def calculate_saved(
         ],
         "message": message,
     }
+
 
 
 @app.post("/records")
